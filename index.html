@@ -85,6 +85,17 @@ textarea.input{padding:12px 14px;min-height:80px;resize:vertical}
 .bank{margin-top:10px;padding:14px;border-radius:14px;border:1.5px dashed var(--line);display:flex;flex-direction:column;gap:6px}
 .bank .row{display:flex;justify-content:space-between;gap:10px;align-items:center}
 .copy{min-height:36px;padding:0 12px;border-radius:99px;border:1.5px solid var(--line);background:var(--paper);font-weight:600;font-size:13px;cursor:pointer}
+.up{margin-top:12px;display:flex;flex-direction:column;gap:8px}
+.drop{display:flex;align-items:center;gap:12px;width:100%;padding:16px 14px;border-radius:14px;border:1.5px dashed var(--c);background:var(--tint);color:var(--tint-ink);cursor:pointer;text-align:left}
+.drop .ic{width:40px;height:40px;border-radius:12px;background:var(--paper);display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.drop b{display:block}.drop span{font-size:13px}
+.drop.bad{border-color:var(--bad);background:#FDE7E5;color:var(--bad)}
+.got{display:flex;align-items:center;gap:12px;padding:10px;border-radius:14px;border:1.5px solid var(--c);background:var(--paper)}
+.got .th{width:56px;height:56px;border-radius:10px;background:var(--mist);overflow:hidden;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:12px;color:var(--muted)}
+.got .th img{width:100%;height:100%;object-fit:cover}
+.got .grow{flex:1;display:flex;flex-direction:column;line-height:1.3}
+.got .grow span{font-size:13px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .hp{position:absolute;left:-9999px;width:1px;height:1px;opacity:0}
 
 .bar{position:fixed;left:0;right:0;bottom:0;z-index:20;padding:10px 12px calc(10px + var(--safe-b));background:linear-gradient(to top,var(--mist) 70%,rgba(238,240,243,0))}
@@ -201,7 +212,12 @@ $("#logo").innerHTML = CONFIG.logo ? '<img src="' + esc(CONFIG.logo) + '" alt=""
 
 const dishes = [];
 CONFIG.menu.forEach((s) => s.dishes.forEach((d) => dishes.push(Object.assign({ section: s.section, id: "d" + dishes.length }, d))));
-const fresh = () => ({ qty: {}, how: CONFIG.allowPickup ? "pickup" : "delivery", hall: "", room: "", address: "", name: "", phone: "", email: "", pay: "", note: "", errors: {}, sending: false, done: null });
+// Readable and unlikely to repeat: prefix, time, two letters. e.g. KK-1408-AF
+function makeRef() {
+  const d = new Date(), A = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+  return CONFIG.refPrefix + "-" + String(d.getHours()).padStart(2, "0") + String(d.getMinutes()).padStart(2, "0") + "-" + A[Math.floor(Math.random() * 24)] + A[Math.floor(Math.random() * 24)];
+}
+const fresh = () => ({ ref: makeRef(), qty: {}, how: CONFIG.allowPickup ? "pickup" : "delivery", hall: "", room: "", address: "", name: "", phone: "", email: "", pay: "", note: "", proof: null, proofBusy: false, errors: {}, sending: false, done: null });
 let F = fresh();
 try { const saved = JSON.parse(localStorage.getItem("trayo-me") || "{}"); F.name = saved.name || ""; F.phone = saved.phone || ""; F.email = saved.email || ""; F.room = saved.room || ""; } catch (e) {}
 
@@ -245,10 +261,13 @@ function draw() {
     if (riderPays()) where += '<div class="notice">' + esc(CONFIG.deliveryNote) + "</div>" + field("address", "Delivery address", "Street, area or hall", "text", E.address);
     if (F.hall && F.hall !== "other") where += field("room", "Room, block or landmark", "e.g. Room B204, blue gate", "text", E.room);
   }
-  const payOpts = [["transfer", "Bank transfer", "Send it now and add your order reference"], ["cash", F.how === "pickup" ? "Pay at pickup" : "Pay on delivery", "Cash or transfer when you get your food"]];
+  const payOpts = [["transfer", "Bank transfer", "Transfer now and upload your receipt"], ["cash", F.how === "pickup" ? "Pay at pickup" : "Pay on delivery", "Cash or transfer when you get your food"]];
   let pay = '<div class="opts" role="radiogroup" aria-label="How will you pay?" style="margin-top:0">' + payOpts.map((p) => '<button type="button" class="opt" role="radio" data-pay="' + p[0] + '" aria-checked="' + (F.pay === p[0]) + '"><span class="dot"></span><span class="grow"><b>' + p[1] + "</b><span>" + p[2] + "</span></span></button>").join("") + "</div>";
   if (E.pay) pay += '<p class="msg" style="margin-top:8px">' + esc(E.pay) + "</p>";
-  if (F.pay === "transfer") pay += '<div class="bank"><div class="row"><span class="muted small">Account number</span><span class="row" style="gap:8px"><b class="num" style="font-size:18px">' + esc(CONFIG.bank.number) + '</b><button type="button" class="copy" data-copy="' + esc(CONFIG.bank.number) + '">Copy</button></span></div><div class="row"><span class="muted small">Bank</span><b>' + esc(CONFIG.bank.bankName) + '</b></div><div class="row"><span class="muted small">Name</span><b>' + esc(CONFIG.bank.name) + '</b></div><p class="hint">Amount: <b class="num">' + naira(food + fee) + "</b>" + (riderPays() ? " for the food. Pay the rider for delivery." : ".") + " You'll get an order reference to add to the transfer.</p></div>";
+  if (F.pay === "transfer") {
+    pay += '<div class="bank"><div class="row"><span class="muted small">Account number</span><span class="row" style="gap:8px"><b class="num" style="font-size:18px">' + esc(CONFIG.bank.number) + '</b><button type="button" class="copy" data-copy="' + esc(CONFIG.bank.number) + '">Copy</button></span></div><div class="row"><span class="muted small">Bank</span><b>' + esc(CONFIG.bank.bankName) + '</b></div><div class="row"><span class="muted small">Name</span><b>' + esc(CONFIG.bank.name) + '</b></div><div class="row"><span class="muted small">Amount</span><b class="num">' + naira(food + fee) + '</b></div><div class="row"><span class="muted small">Description</span><span class="row" style="gap:8px"><b class="num">' + esc(F.ref) + '</b><button type="button" class="copy" data-copy="' + esc(F.ref) + '">Copy</button></span></div>' + (riderPays() ? '<p class="hint">That\'s for the food. Pay the rider for delivery.</p>' : "") + "</div>";
+    pay += proofBox();
+  }
 
   $("#app").innerHTML =
     '<form class="wrap" novalidate>' +
@@ -263,6 +282,59 @@ function draw() {
     '<div class="foot">Ordering by Trayo</div></form>' +
     '<div class="bar"><div class="in"><div class="sum"><b class="num" id="tot">' + naira(food + fee) + "</b><span>" + (count ? count + (count === 1 ? " item" : " items") : "Nothing picked yet") + (fee ? " · incl. " + naira(fee) + " delivery" : riderPays() ? " · plus rider fee" : "") + '</span></div><button class="send" id="send" ' + (F.sending ? "disabled" : "") + ">" + (F.sending ? "Sending…" : "Place order") + "</button></div></div>";
 }
+function proofBox() {
+  const P = F.proof, err = F.errors.proof;
+  let h = '<div class="up"><label class="l" for="f-proof">Payment receipt</label>';
+  h += '<input type="file" id="f-proof" class="vh" accept="image/*,application/pdf" tabindex="-1" aria-hidden="true">';
+  if (F.proofBusy) {
+    h += '<div class="got"><div class="th">…</div><div class="grow"><b>Adding your receipt…</b></div></div>';
+  } else if (P) {
+    h += '<div class="got"><div class="th">' + (P.preview ? '<img src="' + P.preview + '" alt="">' : "PDF") + '</div><div class="grow"><b>Receipt added</b><span>' + esc(P.name) + '</span></div><button type="button" class="copy" data-pick="1" aria-label="Change receipt">Change</button></div>';
+  } else {
+    h += '<button type="button" class="drop ' + (err ? "bad" : "") + '" data-pick="1" ' + (err ? 'aria-describedby="e-proof"' : "") + '><span class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M5 20h14"/></svg></span><span><b>Add a screenshot of your transfer</b><span>Image or PDF. You can also paste it here.</span></span></button>';
+  }
+  h += err ? '<p class="msg" id="e-proof">' + esc(err) + "</p>" : '<p class="hint">The kitchen checks it before they start cooking.</p>';
+  return h + "</div>";
+}
+
+// Shrink photos so they upload quickly on campus data. PDFs go as they are.
+const MAX_RAW = 5 * 1024 * 1024;
+function asDataUrl(blob) { return new Promise((ok, fail) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = fail; r.readAsDataURL(blob); }); }
+async function shrink(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((ok, fail) => { const i = new Image(); i.onload = () => ok(i); i.onerror = fail; i.src = url; });
+    const k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement("canvas"); c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+    const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+    const out = await new Promise((ok) => c.toBlob(ok, "image/jpeg", 0.82));
+    if (!out) throw new Error("no blob");
+    return { blob: out, type: "image/jpeg", preview: URL.createObjectURL(out) };
+  } finally { URL.revokeObjectURL(url); }
+}
+async function addProof(file) {
+  if (!file) return;
+  const isPdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name || "");
+  const isImg = /^image\//.test(file.type);
+  if (!isPdf && !isImg) { F.errors.proof = "That file isn't an image or PDF. Add a screenshot of your transfer."; render(); return; }
+  if (file.size > 15 * 1024 * 1024) { F.errors.proof = "That file is too big. Add a screenshot instead."; render(); return; }
+  F.proofBusy = true; delete F.errors.proof; render();
+  try {
+    let blob = file, type = isPdf ? "application/pdf" : file.type, preview = "";
+    if (isImg) {
+      try { const s = await shrink(file); blob = s.blob; type = s.type; preview = s.preview; }
+      catch (e) { if (file.size > MAX_RAW) throw new Error("big"); }
+    }
+    if (blob.size > MAX_RAW) throw new Error("big");
+    const data = (await asDataUrl(blob)).split(",")[1];
+    if (F.proof && F.proof.preview) URL.revokeObjectURL(F.proof.preview);
+    F.proof = { name: file.name || "Pasted screenshot", type, data, preview };
+  } catch (e) {
+    F.errors.proof = e && e.message === "big" ? "That file is too big. Add a screenshot instead." : "We couldn't read that file. Try a screenshot instead.";
+  }
+  F.proofBusy = false; render();
+}
+
 function field(key, label, ph, type, err, hint) {
   return '<div class="field"><label class="l" for="f-' + key + '">' + label + '</label><input class="input ' + (err ? "bad" : "") + '" id="f-' + key + '" data-f="' + key + '" type="' + type + '" ' + (type === "tel" ? 'inputmode="tel" autocomplete="tel"' : type === "email" ? 'inputmode="email" autocomplete="email"' : key === "name" ? 'autocomplete="name"' : "") + ' value="' + esc(F[key]) + '" placeholder="' + esc(ph) + '" ' + (err ? 'aria-invalid="true" aria-describedby="e-' + key + '"' : "") + ">" + (err ? '<p class="msg" id="e-' + key + '">' + esc(err) + "</p>" : hint ? '<p class="hint">' + hint + "</p>" : "") + "</div>";
 }
@@ -275,7 +347,7 @@ function renderDone() {
     '<div class="hr"></div>' + d.lines.map((l) => '<div class="line"><span>' + l.qty + "× " + esc(l.name) + '</span><span class="num">' + naira(l.qty * l.price) + "</span></div>").join("") +
     (d.how === "delivery" ? '<div class="line muted"><span>Delivery' + (d.hall && d.hall !== "other" ? " to " + esc(d.hall) : "") + '</span><span class="num">' + (d.riderPays ? "Pay the rider" : naira(d.fee)) + "</span></div>" : '<div class="line muted"><span>Pickup at ' + esc(CONFIG.pickupPoint) + '</span><span>Free</span></div>') +
     '<div class="line" style="font-weight:800;font-size:18px"><span>Total</span><span class="num">' + naira(d.total) + "</span></div>" +
-    (d.email ? '<p class="small muted">A copy of this order is on its way to ' + esc(d.email) + '.</p>' : "") + (d.pay === "transfer" ? '<div class="bank"><p class="small"><b>Transfer ' + naira(d.total) + "</b> to " + esc(CONFIG.bank.number) + " (" + esc(CONFIG.bank.bankName) + ", " + esc(CONFIG.bank.name) + ") and use <b>" + esc(d.ref) + '</b> as the description.</p><button type="button" class="copy" style="align-self:flex-start" data-copy="' + esc(CONFIG.bank.number) + '">Copy account number</button></div>' : '<p class="small muted">' + (d.how === "pickup" ? "Pay when you collect." : "Pay when your food arrives.") + "</p>") +
+    (d.email ? '<p class="small muted">A copy of this order is on its way to ' + esc(d.email) + '.</p>' : "") + (d.pay === "transfer" ? '<div class="bank"><p class="small"><b>Receipt sent.</b> ' + esc(CONFIG.name) + " will check your payment and message you once it's confirmed.</p></div>" : '<p class="small muted">' + (d.how === "pickup" ? "Pay when you collect." : "Pay when your food arrives.") + "</p>") +
     '</div><div class="tear"></div><button class="again" id="again">Place another order</button><div class="foot">Ordering by Trayo</div></div>';
   window.scrollTo(0, 0);
 }
@@ -291,6 +363,7 @@ function validate() {
     if (riderPays() && !F.address.trim()) E.address = "Add the delivery address.";
   }
   if (!F.pay) E.pay = "Choose how you'll pay.";
+  if (F.pay === "transfer" && !F.proof) E.proof = F.proofBusy ? "Wait a moment, your receipt is still being added." : "Add a screenshot of your transfer so the kitchen can confirm it.";
   if (F.email.trim() && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(F.email.trim())) E.email = "Check your email address, or leave it empty.";
   if (!isOpen()) E.pay = "We're closed right now. Orders open at " + CONFIG.hours.open + ".";
   return E;
@@ -300,15 +373,13 @@ async function submit() {
   F.errors = validate();
   if (Object.keys(F.errors).length) {
     render();
-    const first = document.querySelector('.err-sec, .bad, .msg');
+    const first = document.querySelector('.err-sec, .bad, .drop.bad, .msg');
     if (first) first.scrollIntoView({ behavior: "smooth", block: "center" });
     return;
   }
   if ($("#f-web") && $("#f-web").value) return; // bots fill hidden fields
   const L = lines(), fee = hallFee(), food = foodTotal();
-  // Readable and unlikely to repeat: prefix, time, two letters. e.g. KK-1408-AF
-  const nowD = new Date(), L2 = "ABCDEFGHJKLMNPQRSTUVWXYZ";
-  const ref = CONFIG.refPrefix + "-" + String(nowD.getHours()).padStart(2, "0") + String(nowD.getMinutes()).padStart(2, "0") + "-" + L2[Math.floor(Math.random() * 24)] + L2[Math.floor(Math.random() * 24)];
+  const ref = F.ref;
   const order = {
     ref, submittedAt: new Date().toISOString(), kitchen: CONFIG.name,
     name: F.name.trim(), phone: F.phone.trim(), email: F.email.trim(),
@@ -319,10 +390,12 @@ async function submit() {
     roomOrAddress: F.how === "delivery" ? (riderPays() ? F.address.trim() : F.room.trim()) : "",
     foodTotal: food, deliveryFee: fee, total: food + fee, riderFeeOnArrival: riderPays() ? "Yes" : "No",
     payment: F.pay === "transfer" ? "Bank transfer" : (F.how === "pickup" ? "Pay at pickup" : "Pay on delivery"),
-    note: F.note.trim(), status: "New"
+    note: F.note.trim(), status: "New",
+    proof: F.pay === "transfer" && F.proof ? { name: F.proof.name, type: F.proof.type, data: F.proof.data } : null
   };
   try { localStorage.setItem("trayo-me", JSON.stringify({ name: F.name, phone: F.phone, email: F.email, room: F.room })); } catch (e) {}
   F.sending = true; render();
+  const sendBtn = $("#send"); if (sendBtn && order.proof) sendBtn.textContent = "Uploading…";
   if (CONFIG.sheetUrl) {
     try {
       // text/plain avoids a CORS preflight that Apps Script can't answer
@@ -334,6 +407,8 @@ async function submit() {
     await new Promise((r) => setTimeout(r, 500));
   }
   F.done = { ref, email: order.email, name: order.name, how: F.how, hall: F.hall, lines: L, fee, total: food + fee, riderPays: riderPays(), pay: F.pay };
+  if (F.proof && F.proof.preview) URL.revokeObjectURL(F.proof.preview);
+  F.proof = null;
   F.sending = false; render();
 }
 
@@ -344,6 +419,7 @@ document.addEventListener("click", (e) => {
   if (t.dataset.hall) { F.hall = t.dataset.hall; delete F.errors.hall; render(); return; }
   if (t.dataset.pay) { F.pay = t.dataset.pay; delete F.errors.pay; render(); return; }
   if (t.dataset.copy) { const v = t.dataset.copy; (navigator.clipboard ? navigator.clipboard.writeText(v) : Promise.reject()).then(() => { t.textContent = "Copied"; }).catch(() => { t.textContent = v; }); return; }
+  if (t.dataset.pick) { const inp = $("#f-proof"); if (inp) { inp.value = ""; inp.click(); } return; }
   if (t.id === "send") { e.preventDefault(); submit(); return; }
   if (t.id === "again") { const keep = { name: F.name, phone: F.phone, email: F.email, room: F.room }; F = Object.assign(fresh(), keep); render(); window.scrollTo(0, 0); }
 });
@@ -358,6 +434,14 @@ document.addEventListener("input", (e) => {
   }
 });
 document.addEventListener("submit", (e) => { e.preventDefault(); submit(); });
+document.addEventListener("change", (e) => { if (e.target.id === "f-proof" && e.target.files && e.target.files[0]) addProof(e.target.files[0]); });
+// Paste a screenshot straight from the clipboard while paying by transfer.
+document.addEventListener("paste", (e) => {
+  if (F.pay !== "transfer" || F.done) return;
+  const files = Array.from((e.clipboardData && e.clipboardData.files) || []);
+  const f = files.find((x) => /^image\//.test(x.type) || x.type === "application/pdf");
+  if (f) { e.preventDefault(); addProof(f); }
+});
 render();
 }
 </script>
